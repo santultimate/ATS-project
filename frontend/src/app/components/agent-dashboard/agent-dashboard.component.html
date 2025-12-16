@@ -1,0 +1,450 @@
+<div class="container-fluid mt-4">
+  <div class="row">
+    <div class="col-12">
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="mb-0">
+          <i class="bi bi-robot"></i> Agent Trading Dashboard
+        </h1>
+        <div class="d-flex align-items-center gap-3">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="autoRefresh" 
+                   [(ngModel)]="autoRefreshEnabled" (change)="toggleAutoRefresh()">
+            <label class="form-check-label" for="autoRefresh">
+              Auto-refresh (30s)
+            </label>
+          </div>
+          <button class="btn btn-outline-primary btn-sm" (click)="loadData()">
+            <i class="bi bi-arrow-clockwise"></i> Refresh All
+          </button>
+        </div>
+      </div>
+      
+      <!-- Configuration Section -->
+      <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-primary text-white">
+          <h5 class="mb-0"><i class="bi bi-gear"></i> Configuration</h5>
+        </div>
+        <div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label fw-bold">Agent API Key:</label>
+              <input type="password" class="form-control" [(ngModel)]="agentKey" 
+                     placeholder="Enter agent API key" (blur)="loadData()">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-bold">User ID:</label>
+              <input type="number" class="form-control" [(ngModel)]="userId" (blur)="loadData()">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-bold">Agent ID:</label>
+              <input type="number" class="form-control" [(ngModel)]="agentId" (blur)="loadData()">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Alerts -->
+      <div *ngIf="error" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <strong>Erreur:</strong> {{ error }}
+        <div *ngIf="error.includes('Binance')" class="mt-2">
+          <small>💡 Configurez vos clés Binance Testnet dans <code>backend/.env</code></small>
+        </div>
+        <button type="button" class="btn-close" (click)="error = ''"></button>
+      </div>
+      <div *ngIf="success" class="alert alert-success alert-dismissible fade show" role="alert">
+        {{ success }}
+        <button type="button" class="btn-close" (click)="success = ''"></button>
+      </div>
+
+      <!-- Delegation Status -->
+      <div class="card mb-4 shadow-sm" *ngIf="delegation">
+        <div class="card-header" [ngClass]="delegation.active && delegation.approved_by_user ? 'bg-success text-white' : 'bg-warning'">
+          <h5 class="mb-0"><i class="bi bi-shield-check"></i> Delegation Status</h5>
+        </div>
+        <div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-3">
+              <div class="d-flex flex-column">
+                <small class="text-muted">Agent</small>
+                <strong>{{ delegation.agent_name }}</strong>
+              </div>
+            </div>
+            <div class="col-md-3">
+              <div class="d-flex flex-column">
+                <small class="text-muted">Max Order</small>
+                <strong class="text-primary">${{ delegation.max_order_amount | number:'1.2-2' }}</strong>
+              </div>
+            </div>
+            <div class="col-md-3">
+              <div class="d-flex flex-column">
+                <small class="text-muted">Daily Limit</small>
+                <strong class="text-info">${{ delegation.daily_limit | number:'1.2-2' }}</strong>
+              </div>
+            </div>
+            <div class="col-md-3">
+              <div class="d-flex flex-column">
+                <small class="text-muted">Status</small>
+                <span [class]="delegation.active && delegation.approved_by_user ? 'badge bg-success' : 'badge bg-warning'">
+                  {{ delegation.active && delegation.approved_by_user ? 'Active' : 'Inactive' }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Balances -->
+      <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-info text-white d-flex justify-content-between align-items-center">
+          <h5 class="mb-0"><i class="bi bi-wallet2"></i> Account Balances</h5>
+          <button class="btn btn-sm btn-light" (click)="loadBalances()">
+            <i class="bi bi-arrow-clockwise"></i> Refresh
+          </button>
+        </div>
+        <div class="card-body">
+          <div class="table-responsive">
+            <table class="table table-sm table-hover">
+              <thead class="table-light">
+                <tr>
+                  <th>Asset</th>
+                  <th class="text-end">Available</th>
+                  <th class="text-end">Locked</th>
+                  <th class="text-end">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let balance of balances" 
+                    [class.table-warning]="parseFloat(balance.free) > 0"
+                    [class.table-success]="parseFloat(balance.total) > 0">
+                  <td><strong>{{ balance.asset }}</strong></td>
+                  <td class="text-end">{{ balance.free | number:'1.8-8' }}</td>
+                  <td class="text-end text-muted">{{ balance.locked | number:'1.8-8' }}</td>
+                  <td class="text-end"><strong>{{ balance.total | number:'1.8-8' }}</strong></td>
+                </tr>
+                <tr *ngIf="balances.length === 0">
+                  <td colspan="4" class="text-center text-muted py-4">
+                    No balances available
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Proposal Section -->
+      <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-gradient" 
+             [ngClass]="aiProposal?.action === 'BUY' ? 'bg-success text-white' : 
+                        aiProposal?.action === 'SELL' ? 'bg-danger text-white' : 
+                        'bg-secondary text-white'">
+          <h5 class="mb-0"><i class="bi bi-cpu"></i> AI Order Proposal</h5>
+        </div>
+        <div class="card-body">
+          <div class="row g-3 mb-3">
+            <div class="col-md-8">
+              <input type="text" class="form-control form-control-lg" [(ngModel)]="proposalSymbol" 
+                     placeholder="Symbol (e.g., BTCUSDT)">
+            </div>
+            <div class="col-md-4">
+              <button class="btn btn-primary btn-lg w-100" (click)="requestAIProposal()" 
+                      [disabled]="loadingProposal">
+                <i class="bi" [class.bi-hourglass-split]="loadingProposal" [class.bi-magic]="!loadingProposal"></i>
+                {{ loadingProposal ? 'Analyzing...' : 'Get AI Proposal' }}
+              </button>
+            </div>
+          </div>
+
+          <div *ngIf="aiProposal" class="alert border" 
+               [ngClass]="aiProposal.action === 'BUY' ? 'alert-success border-success' : 
+                          aiProposal.action === 'SELL' ? 'alert-danger border-danger' : 
+                          'alert-secondary border-secondary'">
+            <div class="d-flex justify-content-between align-items-start mb-3">
+              <h5 class="mb-0">
+                <span class="badge" 
+                      [ngClass]="aiProposal.action === 'BUY' ? 'bg-success' : 
+                                 aiProposal.action === 'SELL' ? 'bg-danger' : 'bg-secondary'">
+                  {{ aiProposal.action }}
+                </span>
+                {{ aiProposal.symbol }}
+              </h5>
+              <div class="text-end">
+                <div class="h4 mb-0">{{ (aiProposal.confidence * 100) | number:'1.0-0' }}%</div>
+                <small class="text-muted">Confidence</small>
+              </div>
+            </div>
+            
+            <div class="row g-3">
+              <div class="col-md-6">
+                <p class="mb-2"><strong>Reason:</strong></p>
+                <p class="text-muted">{{ aiProposal.reason }}</p>
+              </div>
+              <div class="col-md-6">
+                <p class="mb-2"><strong>Current Price:</strong></p>
+                <p class="h5 text-primary">${{ aiProposal.currentPrice | number:'1.2-2' }}</p>
+              </div>
+              <div class="col-md-4" *ngIf="aiProposal.shortMA">
+                <small class="text-muted">Short MA (50)</small>
+                <p class="mb-0"><strong>${{ aiProposal.shortMA | number:'1.2-2' }}</strong></p>
+              </div>
+              <div class="col-md-4" *ngIf="aiProposal.longMA">
+                <small class="text-muted">Long MA (200)</small>
+                <p class="mb-0"><strong>${{ aiProposal.longMA | number:'1.2-2' }}</strong></p>
+              </div>
+              <div class="col-md-4" *ngIf="aiProposal.rsi">
+                <small class="text-muted">RSI</small>
+                <p class="mb-0">
+                  <strong [ngClass]="aiProposal.rsi > 70 ? 'text-danger' : aiProposal.rsi < 30 ? 'text-success' : ''">
+                    {{ aiProposal.rsi | number:'1.2-2' }}
+                  </strong>
+                </p>
+              </div>
+              <div class="col-md-12" *ngIf="aiProposal.suggestedQty">
+                <hr>
+                <p class="mb-0">
+                  <strong>Suggested Quantity:</strong> 
+                  <span class="badge bg-primary">{{ aiProposal.suggestedQty }}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Order Form -->
+      <div class="card mb-4 shadow-sm border-primary">
+        <div class="card-header bg-primary text-white">
+          <h5 class="mb-0"><i class="bi bi-cart-plus"></i> Place Order</h5>
+        </div>
+        <div class="card-body">
+          <form>
+            <div class="row g-3 mb-3">
+              <div class="col-md-2">
+                <label class="form-label fw-bold">Symbol</label>
+                <input type="text" class="form-control" [(ngModel)]="orderForm.symbol" 
+                       name="symbol" placeholder="BTCUSDT" required>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label fw-bold">Side</label>
+                <select class="form-control" [(ngModel)]="orderForm.side" name="side">
+                  <option value="BUY">BUY</option>
+                  <option value="SELL">SELL</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label fw-bold">Type</label>
+                <select class="form-control" [(ngModel)]="orderForm.type" name="type">
+                  <option value="MARKET">MARKET</option>
+                  <option value="LIMIT">LIMIT</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label fw-bold">Quantity</label>
+                <input type="number" class="form-control" [(ngModel)]="orderForm.quantity" 
+                       name="quantity" step="0.00000001" min="0" required>
+              </div>
+              <div class="col-md-2" *ngIf="orderForm.type === 'LIMIT'">
+                <label class="form-label fw-bold">Price</label>
+                <input type="number" class="form-control" [(ngModel)]="orderForm.price" 
+                       name="price" step="0.01" min="0" required>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label fw-bold">Mode</label>
+                <div class="form-check form-switch mt-2">
+                  <input class="form-check-input" type="checkbox" id="dryRun" 
+                         [(ngModel)]="orderForm.dryRun" name="dryRun">
+                  <label class="form-check-label" for="dryRun" 
+                         [class.text-danger]="!orderForm.dryRun"
+                         [class.text-success]="orderForm.dryRun">
+                    {{ orderForm.dryRun ? 'Dry-Run' : 'REAL' }}
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="alert alert-warning" *ngIf="!orderForm.dryRun">
+              <i class="bi bi-exclamation-triangle"></i> <strong>Warning:</strong> Real order mode is enabled. This will execute on Binance!
+            </div>
+            <div class="alert alert-info" *ngIf="orderForm.dryRun">
+              <i class="bi bi-info-circle"></i> <strong>Dry-Run Mode:</strong> Order will be simulated without executing on Binance.
+            </div>
+            <button type="button" class="btn btn-lg w-100" 
+                    [class.btn-success]="orderForm.dryRun"
+                    [class.btn-danger]="!orderForm.dryRun"
+                    (click)="executeOrder()" 
+                    [disabled]="loading">
+              <i class="bi" [class.bi-play-circle]="!loading" [class.bi-hourglass-split]="loading"></i>
+              {{ loading ? 'Processing...' : (orderForm.dryRun ? 'Simulate Order' : 'Place REAL Order') }}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Pending Approvals -->
+      <div class="card mb-4 shadow-sm border-warning" *ngIf="pendingApprovals.length > 0">
+        <div class="card-header bg-warning text-dark">
+          <h5 class="mb-0">
+            <i class="bi bi-exclamation-triangle"></i> 
+            Pending Approvals 
+            <span class="badge bg-dark">{{ pendingApprovals.length }}</span>
+          </h5>
+        </div>
+        <div class="card-body">
+          <div class="table-responsive">
+            <table class="table table-sm table-hover">
+              <thead class="table-warning">
+                <tr>
+                  <th>Request ID</th>
+                  <th>Symbol</th>
+                  <th>Side</th>
+                  <th>Quantity</th>
+                  <th>Estimated Cost</th>
+                  <th>Created</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let approval of pendingApprovals">
+                  <td><small class="text-muted">{{ approval.request_id }}</small></td>
+                  <td><strong>{{ approval.order_payload?.symbol }}</strong></td>
+                  <td>
+                    <span class="badge" 
+                          [ngClass]="approval.order_payload?.side === 'BUY' ? 'bg-success' : 'bg-danger'">
+                      {{ approval.order_payload?.side }}
+                    </span>
+                  </td>
+                  <td>{{ approval.order_payload?.quantity | number:'1.8-8' }}</td>
+                  <td><strong class="text-warning">${{ approval.estimated_cost | number:'1.2-2' }}</strong></td>
+                  <td><small class="text-muted">{{ approval.created_at | date:'short' }}</small></td>
+                  <td>
+                    <div class="btn-group btn-group-sm">
+                      <button class="btn btn-success" 
+                              (click)="approveOrder(approval.id, true)"
+                              title="Approve">
+                        <i class="bi bi-check-circle"></i> Approve
+                      </button>
+                      <button class="btn btn-danger" 
+                              (click)="approveOrder(approval.id, false)"
+                              title="Reject">
+                        <i class="bi bi-x-circle"></i> Reject
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Notifications -->
+      <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+          <h5 class="mb-0">
+            <i class="bi bi-bell"></i> Notifications 
+            <span *ngIf="unreadCount > 0" class="badge bg-danger">{{ unreadCount }}</span>
+          </h5>
+          <button class="btn btn-sm btn-light" (click)="loadNotifications()">
+            <i class="bi bi-arrow-clockwise"></i> Refresh
+          </button>
+        </div>
+        <div class="card-body">
+          <div *ngFor="let notification of notifications" 
+               class="alert mb-2 notification-item" 
+               [ngClass]="notification.read ? 'alert-secondary' : 'alert-info border-info'"
+               (click)="markNotificationAsRead(notification.id)">
+            <div class="d-flex justify-content-between align-items-start">
+              <div class="flex-grow-1">
+                <strong>{{ notification.title }}</strong>
+                <p class="mb-1">{{ notification.message }}</p>
+                <small class="text-muted">{{ notification.created_at | date:'short' }}</small>
+              </div>
+              <span *ngIf="!notification.read" class="badge bg-info">New</span>
+            </div>
+          </div>
+          <div *ngIf="notifications.length === 0" class="text-center text-muted py-4">
+            No notifications
+          </div>
+        </div>
+      </div>
+
+      <!-- Audit Logs -->
+      <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-dark text-white">
+          <h5 class="mb-0"><i class="bi bi-list-check"></i> Order Audit Logs</h5>
+        </div>
+        <div class="card-body">
+          <!-- Filters -->
+          <div class="row g-2 mb-3">
+            <div class="col-md-3">
+              <input type="text" class="form-control form-control-sm" 
+                     placeholder="Search..." [(ngModel)]="auditFilters.search">
+            </div>
+            <div class="col-md-3">
+              <input type="text" class="form-control form-control-sm" 
+                     placeholder="Symbol filter" [(ngModel)]="auditFilters.symbol">
+            </div>
+            <div class="col-md-3">
+              <select class="form-control form-control-sm" [(ngModel)]="auditFilters.status">
+                <option value="">All Status</option>
+                <option value="placed">Placed</option>
+                <option value="pending">Pending</option>
+                <option value="pending_approval">Pending Approval</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="failed">Failed</option>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <button class="btn btn-sm btn-outline-secondary w-100" (click)="clearFilters()">
+                <i class="bi bi-x-circle"></i> Clear Filters
+              </button>
+            </div>
+          </div>
+          
+          <div class="table-responsive">
+            <table class="table table-sm table-hover">
+              <thead class="table-light">
+                <tr>
+                  <th>Request ID</th>
+                  <th>Symbol</th>
+                  <th>Side</th>
+                  <th>Type</th>
+                  <th>Quantity</th>
+                  <th>Status</th>
+                  <th>Cost</th>
+                  <th>Created</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let log of getFilteredAuditLogs()">
+                  <td><small class="text-muted">{{ log.request_id }}</small></td>
+                  <td><strong>{{ log.order_payload?.symbol }}</strong></td>
+                  <td>
+                    <span class="badge" [ngClass]="log.order_payload?.side === 'BUY' ? 'bg-success' : 'bg-danger'">
+                      {{ log.order_payload?.side }}
+                    </span>
+                  </td>
+                  <td>{{ log.order_payload?.type }}</td>
+                  <td>{{ log.order_payload?.quantity | number:'1.8-8' }}</td>
+                  <td>
+                    <span class="badge" [ngClass]="'bg-' + getStatusClass(log.status)">
+                      {{ log.status }}
+                    </span>
+                  </td>
+                  <td><strong>${{ log.estimated_cost | number:'1.2-2' }}</strong></td>
+                  <td><small class="text-muted">{{ log.created_at | date:'short' }}</small></td>
+                </tr>
+                <tr *ngIf="getFilteredAuditLogs().length === 0">
+                  <td colspan="8" class="text-center text-muted py-4">
+                    No audit logs found
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
